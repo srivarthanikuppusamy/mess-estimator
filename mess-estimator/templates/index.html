@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Mess Food Waste &amp; Headcount Estimator</title>
+  <style>
+    :root { --bg: #f6f7f9; --card: #ffffff; --text: #18202a; --muted: #5b6775; --accent: #0f766e; --err: #b91c1c; --border: #dde2e8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); }
+    .wrap { max-width: 1040px; margin: 24px auto; padding: 0 16px; }
+    .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 16px; }
+    .badge { font-size: 12px; padding: 4px 10px; border-radius: 999px; background: #e6f4f1; color: var(--accent); font-weight: 600; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 16px; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+    .kpi-label { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+    .kpi-val { font-size: 28px; font-weight: 700; margin-top: 4px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+    label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+    input, select, button { padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); font-size: 14px; }
+    button { background: var(--accent); color: #fff; border: none; font-weight: 600; cursor: pointer; }
+    button.secondary { background: #e5e7eb; color: var(--text); }
+    .flash { padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+    .flash.ok { background: #dcfce7; color: #14532d; }
+    .flash.error { background: #fee2e2; color: var(--err); }
+    table { width: 100%; border-collapse: collapse; font-size: 14px; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    a.btn { display: inline-block; padding: 8px 12px; border-radius: 7px; background: #1f2937; color: #fff; text-decoration: none; font-size: 13px; font-weight: 600; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div>
+        <h1 style="margin:0;font-size:22px;">Hostel / Mess Food Waste &amp; Headcount Estimator</h1>
+        <div style="font-size:13px;color:var(--muted);margin-top:4px;">
+          Cutoff: <strong>{{ estimate.cutoff_label }}</strong> &middot; {{ estimate.fallback_rule }}
+        </div>
+      </div>
+      <div class="actions">
+        <span class="badge">{{ "HOLIDAY MODE" if estimate.is_holiday else "STANDARD DAY" }}</span>
+        <a class="btn" href="{{ url_for('export_csv', meal_date=meal_date, meal_type=meal_type, total_students=total_students, buffer_pct=buffer_pct) }}">Export CSV</a>
+        <form method="post" action="{{ url_for('seed_demo', meal_date=meal_date, meal_type=meal_type, total_students=total_students, buffer_pct=buffer_pct) }}" style="margin:0;">
+          <button type="submit" class="secondary">Reset Demo Data</button>
+        </form>
+      </div>
+    </div>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        {% for cat, msg in messages %}
+          <div class="flash {{ cat }}">{{ msg }}</div>
+        {% endfor %}
+      {% endif %}
+    {% endwith %}
+
+    <form class="card row" method="get" action="{{ url_for('index') }}">
+      <label>Date <input type="date" name="meal_date" value="{{ meal_date }}" /></label>
+      <label>Meal
+        <select name="meal_type">
+          {% for m in valid_meals %}
+            <option value="{{ m }}" {% if m == meal_type %}selected{% endif %}>{{ m|title }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Hostel Strength <input type="number" name="total_students" min="1" max="5000" value="{{ total_students }}" style="width:110px;" /></label>
+      <label>Buffer % <input type="number" name="buffer_pct" min="0" max="50" step="0.5" value="{{ buffer_pct }}" style="width:95px;" /></label>
+      <button type="submit">Apply Filter</button>
+    </form>
+
+    <div class="grid-3">
+      <div class="card">
+        <div class="kpi-label">Recommended Plates</div>
+        <div class="kpi-val">{{ estimate.recommended_plates }}</div>
+        <div style="font-size:13px;color:var(--muted);">vs {{ estimate.baseline_plates }} baseline</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Confirmed IN / OUT</div>
+        <div class="kpi-val">{{ estimate.in_count }} / {{ estimate.out_count }}</div>
+        <div style="font-size:13px;color:var(--muted);">{{ estimate.unresponded }} unresponded ({{ estimate.fallback_assumed }} fallback)</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Est. Ingredient Savings</div>
+        <div class="kpi-val">{{ estimate.plates_saved }} plates</div>
+        <div style="font-size:13px;color:var(--muted);">
+          Rice {{ estimate.savings.rice_kg }} kg &middot; Dal {{ estimate.savings.dal_kg }} kg &middot; Veg {{ estimate.savings.veg_kg }} kg
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 10px;font-size:16px;">Plate Forecast Comparison</h2>
+      {% set max_val = [estimate.baseline_plates, estimate.base_plates, estimate.recommended_plates, 1]|max %}
+      <svg viewBox="0 0 600 130" width="100%" height="130" role="img" aria-label="Plate forecast bar chart">
+        <text x="0" y="24" font-size="13" fill="#18202a">Baseline ({{ estimate.baseline_plates }})</text>
+        <rect x="165" y="10" width="{{ (estimate.baseline_plates / max_val) * 410 }}" height="22" rx="4" fill="#94a3b8" />
+
+        <text x="0" y="60" font-size="13" fill="#18202a">Base + Fallback ({{ estimate.base_plates }})</text>
+        <rect x="165" y="46" width="{{ (estimate.base_plates / max_val) * 410 }}" height="22" rx="4" fill="#0284c7" />
+
+        <text x="0" y="96" font-size="13" fill="#18202a">Recommended ({{ estimate.recommended_plates }})</text>
+        <rect x="165" y="82" width="{{ (estimate.recommended_plates / max_val) * 410 }}" height="22" rx="4" fill="#0f766e" />
+      </svg>
+    </div>
+
+    <div class="grid-2">
+      <form class="card" method="post" action="{{ url_for('toggle', meal_date=meal_date, meal_type=meal_type, total_students=total_students, buffer_pct=buffer_pct) }}">
+        <h2 style="margin:0 0 10px;font-size:16px;">Student Meal Toggle (Idempotent)</h2>
+        <div class="row">
+          <label>Roll / Student ID <input type="text" name="student_id" placeholder="e.g. STU101" required /></label>
+          <label>Status
+            <select name="status">
+              <option value="IN">IN</option>
+              <option value="OUT">OUT</option>
+            </select>
+          </label>
+          <button type="submit">Save Toggle</button>
+        </div>
+      </form>
+
+      <form class="card" method="post" action="{{ url_for('settings', meal_date=meal_date, meal_type=meal_type, total_students=total_students, buffer_pct=buffer_pct) }}">
+        <h2 style="margin:0 0 10px;font-size:16px;">Warden Day Modifiers</h2>
+        <div class="row">
+          <label>Multiplier <input type="number" name="multiplier" step="0.05" min="0.05" max="2.5" value="{{ estimate.multiplier }}" style="width:95px;" /></label>
+          <label>Cutoff <input type="text" name="cutoff_label" value="{{ estimate.cutoff_label }}" style="width:120px;" /></label>
+          <label style="flex-direction:row;align-items:center;gap:6px;padding-bottom:8px;">
+            <input type="checkbox" name="is_holiday" {% if estimate.is_holiday %}checked{% endif %} /> Holiday / Low-Turnout
+          </label>
+          <button type="submit">Save Settings</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2 style="margin:0 0 10px;font-size:16px;">Recent Logs ({{ meal_date }} &middot; {{ meal_type|title }})</h2>
+      <table>
+        <thead><tr><th>Student ID</th><th>Status</th><th>Updated (UTC)</th></tr></thead>
+        <tbody>
+          {% for row in estimate.recent_logs %}
+            <tr><td>{{ row.student_id }}</td><td>{{ row.status }}</td><td>{{ row.updated_at }}</td></tr>
+          {% else %}
+            <tr><td colspan="3" style="color:var(--muted);">No logs yet for this date and meal.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</body>
+</html>
